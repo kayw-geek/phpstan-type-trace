@@ -4,23 +4,34 @@ Ask PHPStan where a type came from, instead of guessing from the code.
 
 🌐 **[Live examples →](https://kayw-geek.github.io/phpstan-type-trace/)** read 5 real chains in 10 seconds, no install.
 
-PHPStan reports the type at the failing line:
+PHPStan says:
 
 ```
-src/EstateReport.php:40  Cannot access property $id on App\Models\Person|null.
+app/Services/InvoiceService.php:11  Cannot access property $currency on App\Models\Customer|null.
 ```
 
-Without this tool, an agent (or you) works out the `|null` by reading code: open the method, follow the assignments, guess what the helpers return, miss the larastan magic property or the `@var` that overrode the inference. The fix is only as good as that guess.
+The line is:
 
-`phpstan-trace` gets the answer from PHPStan itself, every event that shaped the variable up to that line:
-
-```
-$first · build [src/EstateReport.php] (up to L40)
-  L12  assign  App\Models\Person       returns App\Models\Person: App\Models\Household::client() at src/Models/Household.php:88
-  L14  assign  App\Models\Person|null  returns App\Models\Person|null: App\Models\Household::spouse() at src/Models/Household.php:93
+```php
+return $order->customer->currency;
 ```
 
-Now the question is concrete: `null` enters only in the `else` branch, from `Household::spouse()`. Is a household without a spouse possible there? That decides the fix: a guard, or a non-null accessor. A `?->` that hides a real bug isn't it.
+**Reading the code**, nothing here says where the `null` comes from. The usual agent fix is `$order->customer?->currency` or an `assert()`. The error goes away, nobody checks whether an order can really lack a customer, and every other place that reads `$order->customer` gets the same patch.
+
+**Asking PHPStan:**
+
+```
+$ phpstan-trace inspect app/Services/InvoiceService.php:11 'order->customer'
+
+  L11  read  App\Models\Customer|null  @property-read App\Models\Order::$customer at app/Models/Order.php:8
+```
+
+The `|null` is written on one line, `Order.php:8`. If every order has a customer (`customer_id` is `NOT NULL`), that declaration is the bug: fix it once and every error it caused goes away. If not, the null is real, and you handle it on purpose.
+
+|  | Reading the code | With `phpstan-trace` |
+|---|---|---|
+| Where the type comes from | A guess | PHPStan's own answer, with file and line |
+| Typical fix | `?->` or `assert()` at each call site | The one line that's actually wrong |
 
 ## What a chain tells you
 
@@ -77,8 +88,8 @@ The bundled skill, [`skills/phpstan-trace/SKILL.md`](skills/phpstan-trace/SKILL.
 **One variable at one line:**
 
 ```bash
-phpstan-trace inspect src/EstateReport.php:40 first
-phpstan-trace inspect src/EstateReport.php:40 'household->spouse'
+phpstan-trace inspect app/Services/InvoiceService.php:11 'order->customer'
+phpstan-trace inspect app/Services/InvoiceService.php:11   # no variable: picks the only one, or lists them
 ```
 
 The variable is optional: if only one is tracked at that line it's picked, otherwise the candidates are listed.
@@ -89,7 +100,7 @@ The variable is optional: if only one is tracked at that line it's picked, other
 phpstan-trace explain app/Http --identifier=nonObject --no-ignore
 ```
 
-For each error it prints the chain of the variable whose type the message names (the `Person|null` above). `--no-ignore` drops `ignoreErrors` and baselines, so errors a baseline hides are explained too.
+For each error it prints the chain of the variable whose type the message names (the `Customer|null` above). `--no-ignore` drops `ignoreErrors` and baselines, so errors a baseline hides are explained too.
 
 | Option | |
 |---|---|
