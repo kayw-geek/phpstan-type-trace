@@ -50,9 +50,9 @@ final class ExtensionAttribution
 
     private function dynamicReturnTypeRegistry(): DynamicReturnTypeExtensionRegistry
     {
-        // PHPStan < 2.3 wraps the registry in a provider; later versions autowire it directly.
+        // PHPStan < 2.3 wraps the registry in a provider interface; later versions autowire it directly.
         $provider = 'PHPStan\\DependencyInjection\\Type\\DynamicReturnTypeExtensionRegistryProvider';
-        return $this->dynamicReturnTypeRegistry ??= class_exists($provider)
+        return $this->dynamicReturnTypeRegistry ??= interface_exists($provider)
             ? $this->container->getByType($provider)->getRegistry() // @phpstan-ignore argument.type (class removed in 2.3, so not a class-string there)
             : $this->container->getByType(DynamicReturnTypeExtensionRegistry::class);
     }

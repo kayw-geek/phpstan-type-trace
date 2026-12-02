@@ -9,9 +9,7 @@ use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Identifier;
 use PHPStan\Analyser\Scope;
 use PHPStan\Collectors\Collector;
-use PHPStan\Type\TypeCombinator;
 use PHPStan\Type\VerbosityLevel;
-use Throwable;
 
 /**
  * Capture reads of `$obj->prop` (including `$this->prop`).
@@ -72,45 +70,11 @@ final class PropertyFetchCollector implements Collector
             $event['via'] = $via;
         }
 
-        $decl = self::declaration($node, $scope);
+        $decl = Declaration::ofPropertyFetch($node, $scope);
         if ($decl !== null) {
             $event['decl'] = $decl;
         }
 
         return $event;
-    }
-
-    private static function declaration(PropertyFetch $node, Scope $scope): ?string
-    {
-        if (!$node->name instanceof Identifier) {
-            return null;
-        }
-        $name = $node->name->toString();
-        $holder = TypeCombinator::removeNull($scope->getType($node->var));
-        if (!$holder->hasInstanceProperty($name)->yes()) {
-            return null;
-        }
-        try {
-            $class = $holder->getInstanceProperty($name, $scope)->getDeclaringClass();
-        } catch (Throwable) {
-            return null;
-        }
-        $label = $class->getName() . '::$' . $name;
-        $file = $class->getFileName();
-        $file = $file === null ? null : (realpath($file) ?: $file);
-        $lines = $file === null ? false : @file($file);
-        if ($file === null || $lines === false) {
-            return $label;
-        }
-        $quoted = preg_quote($name, '/');
-        foreach ($lines as $i => $line) {
-            if (preg_match('/@(property(?:-read|-write)?)\s+\S.*\$' . $quoted . '\b/', $line, $m) === 1) {
-                return "@{$m[1]} {$label} at {$file}:" . ($i + 1);
-            }
-            if (preg_match('/^\s*(?:(?:public|protected|private|readonly|static|var)(?:\([a-z]+\))?\s+)+[^=;]*\$' . $quoted . '\b/', $line) === 1) {
-                return "property {$label} at {$file}:" . ($i + 1);
-            }
-        }
-        return "{$label} in {$file}";
     }
 }

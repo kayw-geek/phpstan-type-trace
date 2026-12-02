@@ -56,7 +56,7 @@ Rule of thumb: if you'd confidently write the fix in under 30 seconds from readi
    ```
 
 3. Read the returned `chain` array. Each entry has `line`, `origin` (`param`,
-   `assign`, `assign-op`, `assign-ref`, `array-write`, `foreach`, `narrow`, `read`), and
+   `assign`, `assign-op`, `assign-ref`, `array-write`, `foreach`, `phpdoc-var`, `narrow`, `read`), and
    the **inferred type at that point** (PHPStan's full description — including
    generics, array shapes, union narrowing, template parameters). Two optional
    fields may also appear:
@@ -152,8 +152,11 @@ Without the trace you'd cast in `export()` (wrong fix, masks the root cause) or 
 
 ## Notes
 
-- The CLI runs `phpstan` internally on the target file with a dump environment
-  variable set; it does **not** modify your source or your phpstan config.
+- The CLI runs `phpstan` internally on the target file with its own error
+  formatter; it does **not** modify your source or your phpstan config.
+- To explain many errors at once (e.g. a baseline), run
+  `phpstan-trace explain <paths> --identifier=<regex> --no-ignore --json`: one
+  phpstan run, one chain per error.
 - A `found: false` JSON response means the variable is not trackable (e.g.
   `$arr['key']` array-dim access, dynamic property fetch) or no events occurred
   before the queried line. In that case fall back to reading the source.
@@ -171,5 +174,5 @@ Without the trace you'd cast in `export()` (wrong fix, masks the root cause) or 
   ./vendor/bin/phpstan-trace inspect <file>:<line> <var> --json
   ```
 
-  Symptom: dump-mode emits zero `__TYPETRACE_DUMP__` errors for a file you know
-  has tracked variables → cache miss. Clear and retry before assuming a bug.
+  Symptom: `extension_not_loaded` (zero events) for a file you know has
+  tracked variables → cache miss. Clear and retry before assuming a bug.

@@ -30,3 +30,14 @@ function loop(array $counts): void
         traceType($count);
     }
 }
+
+function varTag(): void
+{
+    /** @var int|null $a */
+    $a = json_decode('1');
+    /** @var string $b */
+    $b = json_decode('"b"');
+    /** @var int $a */
+    traceType($a);
+    traceType($b);
+}

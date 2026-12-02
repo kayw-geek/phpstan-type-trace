@@ -16,7 +16,6 @@ declare(strict_types=1);
 
 use function Termwind\render;
 
-const SENTINEL = '__TYPETRACE_DUMP__';
 const LATEST_API_VERSION = 1;
 const SUPPORTED_API_VERSIONS = [1];
 
@@ -46,6 +45,11 @@ function main(array $argv): void
     if ($cmd === null || $cmd === '-h' || $cmd === '--help' || $cmd === 'help') {
         usage(STDOUT);
         exit($cmd === null ? 1 : 0);
+    }
+
+    if ($cmd === 'explain') {
+        explain(array_slice($argv, 1));
+        return;
     }
 
     if ($cmd !== 'inspect') {
@@ -88,7 +92,7 @@ function main(array $argv): void
     $json = !empty($options['json']);
     $apiVersion = resolveApiVersion($options['api-version'] ?? null);
 
-    $chains = runDump($phpstanBin, $absFile, $cwd, $options);
+    $chains = runTrace($phpstanBin, [$absFile], $cwd, $options)['chains'];
 
     if ($rawVar === null) {
         $candidates = candidatesAtLine($chains, $absFile, $line);
@@ -198,6 +202,15 @@ phpstan-trace — inspect the type-inference chain of a PHP variable.
 
 Usage:
   phpstan-trace inspect <file>:<line> [<var>] [options]
+  phpstan-trace explain [<path>...] [options]
+
+explain runs phpstan once over <path>... (default: the config's paths) and
+prints, for each reported error, the chain of the variable whose type the
+error message names (e.g. the `Foo|null` in "Cannot call method bar() on
+Foo|null"). Extra options:
+  --identifier=REGEX  Only errors whose identifier matches, e.g. 'nonObject'.
+  --no-ignore         Drop the config's ignoreErrors and baselines, to explain
+                      errors a baseline hides.
 
 Arguments:
   <file>:<line>   Target location, e.g. src/Service.php:42
@@ -229,9 +242,142 @@ Examples:
   phpstan-trace inspect src/User.php:42 user --json
   phpstan-trace inspect src/User.php:42 user --json --api-version=1
   phpstan-trace inspect src/User.php:55 user->profile
+  phpstan-trace explain app/Http --no-ignore --identifier=nonObject --memory-limit=2G
 
 TXT
     );
+}
+
+/**
+ * @param list<string> $args
+ */
+function explain(array $args): void
+{
+    [$positional, $options] = parseArgs($args);
+    $cwd = $options['cwd'] ?? getcwd();
+    $paths = [];
+    foreach ($positional as $raw) {
+        $abs = str_starts_with($raw, '/') ? $raw : $cwd . '/' . $raw;
+        if (!file_exists($abs)) {
+            fwrite(STDERR, "Path not found: {$raw}\n");
+            exit(1);
+        }
+        $paths[] = realpath($abs) ?: $abs;
+    }
+    $phpstanBin = $options['phpstan'] ?? findPhpstan($cwd);
+    if ($phpstanBin === null) {
+        fwrite(STDERR, "Could not locate phpstan binary. Pass --phpstan=<path>.\n");
+        exit(1);
+    }
+    $identifierPattern = isset($options['identifier']) && is_string($options['identifier'])
+        ? '{' . str_replace('{', '\{', $options['identifier']) . '}'
+        : null;
+    $json = !empty($options['json']);
+    $apiVersion = resolveApiVersion($options['api-version'] ?? null);
+
+    $result = runTrace($phpstanBin, $paths, $cwd, $options, !empty($options['no-ignore']));
+
+    $chainsByFile = [];
+    foreach ($result['chains'] as $chain) {
+        $chainsByFile[$chain['file']][] = $chain;
+    }
+
+    $explained = [];
+    foreach ($result['errors'] as $error) {
+        if ($identifierPattern !== null && preg_match($identifierPattern, (string) $error['identifier']) !== 1) {
+            continue;
+        }
+        if ($error['line'] === null) {
+            continue;
+        }
+        [$matches, $candidates] = matchErrorToChains($error, $chainsByFile[$error['file']] ?? []);
+        $explained[] = $error + ['matches' => $matches, 'candidates' => $candidates];
+    }
+
+    if ($json) {
+        echo encodeJson([
+            'apiVersion' => $apiVersion,
+            'errors' => array_map(static fn (array $e): array => [
+                'file' => $e['file'],
+                'line' => $e['line'],
+                'message' => $e['message'],
+                'identifier' => $e['identifier'],
+                'matches' => array_map(static fn (array $m): array => [
+                    'path' => $m['path'],
+                    'functionKey' => $m['functionKey'],
+                    'chain' => projectChainForJson($m['chain']),
+                ], $e['matches']),
+                'candidates' => $e['candidates'],
+            ], $explained),
+        ]), "\n";
+        return;
+    }
+
+    foreach ($explained as $e) {
+        $loc = htmlentities(str_replace($cwd . '/', '', $e['file']) . ':' . $e['line']);
+        $msg = htmlentities($e['message']);
+        $id = htmlentities((string) $e['identifier']);
+        render(<<<HTML
+            <div class="mt-1">
+                <span class="text-yellow font-bold">{$loc}</span>
+                <span class="ml-1">{$msg}</span>
+                <span class="text-gray ml-1">[{$id}]</span>
+            </div>
+        HTML);
+        foreach ($e['matches'] as $match) {
+            renderChainPretty($match, $e['line'], $cwd);
+        }
+        if ($e['matches'] === []) {
+            $tracked = $e['candidates'] === [] ? 'nothing tracked at this line' : 'tracked here: ' . implode(', ', $e['candidates']);
+            render('<div class="text-gray ml-2">No chain whose type the message names (' . htmlentities($tracked) . ')</div>');
+        }
+    }
+    fwrite(STDOUT, "\n" . count($explained) . " error(s), " . count(array_filter($explained, static fn (array $e): bool => $e['matches'] !== [])) . " with a chain\n");
+}
+
+/**
+ * The error's subject is the variable tracked at its line whose type there the
+ * message quotes verbatim, e.g. `Foo|null` in "Cannot call method bar() on Foo|null".
+ * The longest quoted type wins, so `int|null` beats `int`.
+ *
+ * @param array{file:string, line:int, message:string} $error
+ * @param list<array{file:string, functionKey:string, path:string, chain:list<array{line:int,origin:string,type:string}>, eventLines:list<int>}> $chains
+ * @return array{0: list<array{file:string, functionKey:string, path:string, chain:list<array{line:int,origin:string,type:string}>}>, 1: list<string>}
+ */
+function matchErrorToChains(array $error, array $chains): array
+{
+    $line = $error['line'];
+    $scored = [];
+    $candidates = [];
+    foreach ($chains as $chain) {
+        if (!in_array($line, $chain['eventLines'], true)) {
+            continue;
+        }
+        $trimmed = array_values(array_filter($chain['chain'], static fn (array $e): bool => $e['line'] <= $line));
+        if ($trimmed === []) {
+            continue;
+        }
+        $candidates[] = $chain['path'];
+        $type = $trimmed[count($trimmed) - 1]['type'];
+        if (!str_contains($error['message'], $type)) {
+            continue;
+        }
+        $scored[] = [strlen($type), [
+            'file' => $chain['file'],
+            'functionKey' => $chain['functionKey'],
+            'path' => $chain['path'],
+            'chain' => $trimmed,
+        ]];
+    }
+    if ($scored === []) {
+        return [[], array_values(array_unique($candidates))];
+    }
+    $best = max(array_column($scored, 0));
+    $matches = array_values(array_map(
+        static fn (array $s): array => $s[1],
+        array_filter($scored, static fn (array $s): bool => $s[0] === $best),
+    ));
+    return [$matches, array_values(array_unique($candidates))];
 }
 
 /**
@@ -311,9 +457,12 @@ function findConfig(string $cwd): ?string
  * install: --autoload-file runs before PHPStan builds its container, so the collectors
  * are autoloadable when extension.neon registers them.
  *
- * @return array{0: string, 1: string} [config, autoload file]
+ * `ignoreErrors!` replaces (not merges) the project's list, which drops baseline and
+ * ignoreErrors entries, so `explain --no-ignore` sees the errors a baseline hides.
+ *
+ * @return array{0: string, 1: ?string} [config, autoload file or null when the project already loads the extension]
  */
-function writeStandaloneFiles(?string $projectConfig): array
+function writeTempConfig(?string $projectConfig, bool $loadExtension, bool $noIgnore): array
 {
     $root = dirname(__DIR__);
     $dir = sys_get_temp_dir() . '/phpstan-trace-' . getmypid();
@@ -321,31 +470,38 @@ function writeStandaloneFiles(?string $projectConfig): array
         fwrite(STDERR, "Could not create {$dir}\n");
         exit(1);
     }
-    $autoload = $dir . '/autoload.php';
-    $config = $dir . '/phpstan.neon';
-    file_put_contents($autoload, sprintf(<<<'PHP'
-        <?php
-        spl_autoload_register(static function (string $class): void {
-            $prefix = 'Kayw\\PhpstanTypeTrace\\';
-            if (str_starts_with($class, $prefix)) {
-                $file = %s . '/src/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
-                if (is_file($file)) {
-                    require $file;
+    $autoload = null;
+    $includes = $projectConfig !== null ? [$projectConfig] : [];
+    if ($loadExtension) {
+        $autoload = $dir . '/autoload.php';
+        file_put_contents($autoload, sprintf(<<<'PHP'
+            <?php
+            spl_autoload_register(static function (string $class): void {
+                $prefix = 'Kayw\\PhpstanTypeTrace\\';
+                if (str_starts_with($class, $prefix)) {
+                    $file = %s . '/src/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+                    if (is_file($file)) {
+                        require $file;
+                    }
                 }
-            }
-        });
-        require_once %s . '/src/runtime.php';
-        PHP, var_export($root, true), var_export($root, true)));
-    $includes = [$root . '/extension.neon'];
-    if ($projectConfig !== null) {
-        array_unshift($includes, $projectConfig);
+            });
+            require_once %s . '/src/runtime.php';
+            PHP, var_export($root, true), var_export($root, true)));
+        $includes[] = $root . '/extension.neon';
     }
-    file_put_contents($config, "includes:\n" . implode('', array_map(
+    $config = $dir . '/phpstan.neon';
+    $neon = "includes:\n" . implode('', array_map(
         static fn (string $p): string => "\t- '" . str_replace("'", "''", $p) . "'\n",
         $includes,
-    )));
+    ));
+    if ($noIgnore) {
+        $neon .= "parameters:\n\tignoreErrors!: []\n\treportUnmatchedIgnoredErrors: false\n";
+    }
+    file_put_contents($config, $neon);
     register_shutdown_function(static function () use ($dir, $autoload, $config): void {
-        @unlink($autoload);
+        if ($autoload !== null) {
+            @unlink($autoload);
+        }
         @unlink($config);
         @rmdir($dir);
     });
@@ -353,11 +509,14 @@ function writeStandaloneFiles(?string $projectConfig): array
 }
 
 /**
- * @return list<array{file:string, functionKey:string, path:string, chain:list<array{line:int,origin:string,type:string}>}>
+ * Run the project's phpstan once over $paths with the `typetrace` error formatter.
+ *
+ * @param list<string> $paths
+ * @return array{chains: list<array{file:string, functionKey:string, path:string, chain:list<array{line:int,origin:string,type:string}>, eventLines:list<int>}>, errors: list<array{file:string, line:?int, message:string, identifier:?string}>}
  */
-function runDump(string $phpstanBin, string $absFile, string $cwd, array $options): array
+function runTrace(string $phpstanBin, array $paths, string $cwd, array $options, bool $noIgnore = false): array
 {
-    $args = ['analyse', '--error-format=json', '--no-progress'];
+    $args = ['analyse', '--error-format=typetrace', '--no-progress'];
     if (isset($options['memory-limit'])) {
         $args[] = '--memory-limit=' . $options['memory-limit'];
     }
@@ -366,25 +525,27 @@ function runDump(string $phpstanBin, string $absFile, string $cwd, array $option
         fwrite(STDERR, "Config not found: {$options['configuration']}\n");
         exit(1);
     }
-    if (is_dir($cwd . '/vendor/kayw-geek/phpstan-type-trace')) {
-        // Installed in the project: its own config (or extension-installer) already loads the extension.
+    // Installed in the project: its own config (or extension-installer) already loads the extension.
+    $installed = is_dir($cwd . '/vendor/kayw-geek/phpstan-type-trace');
+    if ($installed && !$noIgnore) {
         if ($config !== null) {
             $args[] = '--configuration=' . $config;
         }
     } else {
-        [$tmpConfig, $tmpAutoload] = writeStandaloneFiles($config);
+        [$tmpConfig, $tmpAutoload] = writeTempConfig($config, !$installed, $noIgnore);
         $args[] = '--configuration=' . $tmpConfig;
-        $args[] = '--autoload-file=' . $tmpAutoload;
+        if ($tmpAutoload !== null) {
+            $args[] = '--autoload-file=' . $tmpAutoload;
+        }
     }
-    $args[] = $absFile;
+    array_push($args, ...$paths);
     $cmd = escapeshellarg($phpstanBin) . ' ' . implode(' ', array_map('escapeshellarg', $args));
     $descriptors = [
         0 => ['pipe', 'r'],
         1 => ['pipe', 'w'],
         2 => ['pipe', 'w'],
     ];
-    $env = array_merge($_ENV, getenv(), ['PHPSTAN_TYPE_TRACE_DUMP' => '1']);
-    $proc = proc_open($cmd, $descriptors, $pipes, $cwd, $env);
+    $proc = proc_open($cmd, $descriptors, $pipes, $cwd);
     if (!is_resource($proc)) {
         fwrite(STDERR, "Failed to spawn phpstan\n");
         exit(1);
@@ -397,35 +558,14 @@ function runDump(string $phpstanBin, string $absFile, string $cwd, array $option
     proc_close($proc);
 
     $data = json_decode($stdout, true);
-    if (!is_array($data) || !isset($data['files'])) {
-        fwrite(STDERR, "phpstan did not return JSON. stderr:\n{$stderr}\n");
+    if (!is_array($data) || !isset($data['chains'], $data['errors'])) {
+        fwrite(STDERR, "phpstan did not return type-trace output. stdout:\n{$stdout}\nstderr:\n{$stderr}\n");
         exit(1);
     }
-
-    $chains = [];
-    foreach ($data['files'] as $file => $info) {
-        foreach (($info['messages'] ?? []) as $msg) {
-            $text = $msg['message'] ?? '';
-            if (!str_starts_with($text, SENTINEL)) {
-                continue;
-            }
-            $payload = json_decode(substr($text, strlen(SENTINEL)), true);
-            if (!is_array($payload) || ($payload['_typetrace'] ?? false) !== true) {
-                continue;
-            }
-            $chains[] = [
-                'file' => $file,
-                'functionKey' => $payload['functionKey'],
-                'path' => $payload['path'],
-                'chain' => $payload['chain'],
-                'eventLines' => $payload['eventLines'] ?? array_values(array_unique(array_map(
-                    static fn (array $e): int => $e['line'],
-                    $payload['chain'],
-                ))),
-            ];
-        }
+    foreach ($data['internalErrors'] ?? [] as $internal) {
+        fwrite(STDERR, "phpstan internal error: {$internal}\n");
     }
-    return $chains;
+    return ['chains' => $data['chains'], 'errors' => $data['errors']];
 }
 
 /**
@@ -591,7 +731,7 @@ function renderChainPretty(array $match, int $line, string $cwd): void
             ? '<span class="text-gray ml-2">(' . htmlentities($reason) . ')</span>'
             : '';
         $declHtml = isset($event['decl'])
-            ? '<span class="text-gray ml-2">declared ' . htmlentities(str_replace($cwd . '/', '', $event['decl'])) . '</span>'
+            ? '<span class="text-gray ml-2">' . htmlentities(str_replace($cwd . '/', '', $event['decl'])) . '</span>'
             : '';
         render(<<<HTML
             <div class="pl-2">

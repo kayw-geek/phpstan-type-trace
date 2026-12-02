@@ -48,6 +48,14 @@ Variable name is optional — if only one variable has events at the target line
 
 Pass `--json` for machine-readable output (handy for IDE plugins, agents, and CI). Schema is versioned and documented in [`docs/json-api.md`](docs/json-api.md); pin with `--api-version=N`.
 
+### CLI — explain every error in one run
+
+```bash
+./vendor/bin/phpstan-trace explain app/Http --identifier=nonObject --no-ignore
+```
+
+Runs phpstan once and, for each error, prints the chain of the variable whose type the message names (the `Foo|null` in "Cannot call method bar() on Foo|null"). `--no-ignore` drops `ignoreErrors` and baselines, so it explains the errors a baseline hides.
+
 ### `traceType()` — drop in a marker, get the chain on your next phpstan run
 
 No extra command. Just call `traceType($var)` anywhere, then run `vendor/bin/phpstan analyse` like you always do — the chain shows up as a phpstan error at that line.
@@ -92,6 +100,7 @@ function traceType(mixed $value, ?string $reason = null): void
 | Reference assignment      | `assign-ref`  | `$x = &$other;`                          |       |
 | Array write               | `array-write` | `$x[] = 'y'; $x['k'] = $v;`              |       |
 | Foreach binding           | `foreach`     | `foreach ($xs as $k => $x)`              | ✓     |
+| `@var` override           | `phpdoc-var`  | `/** @var Foo $x */`                     | ✓     |
 | Property fetch            | `read`        | `$this->foo`                             | ✓     |
 | Static property fetch     | `read`        | `Foo::$bar`                              | ✓     |
 | Variable read             | `read`        | bare `$x` usage                          |       |
@@ -139,12 +148,13 @@ Two-phase PHPStan pipeline:
 1. **Collectors** (one per event kind) record every relevant AST event with `(file, functionKey, path, line, pos, type, origin)`:
    - Param entry: `ParamInFunctionCollector`, `ParamInMethodCollector`, `ParamInClosureCollector`, `ParamInArrowFunctionCollector` — hooked on PHPStan's `In*Node` virtual nodes so scope is already inside the function when params are read.
    - Reads: `VarReadCollector`, `PropertyFetchCollector`, `StaticPropertyFetchCollector`.
-   - Writes: `AssignCollector`, `AssignOpCollector` (covers all 13 compound-op subclasses), `AssignRefCollector`, `ArrayWriteCollector`.
+   - Writes: `AssignCollector`, `AssignOpCollector` (covers all 13 compound-op subclasses), `AssignRefCollector`, `ArrayWriteCollector`, `ForeachCollector`.
+   - `@var` overrides: `VarTagCollector`, `AssignVarTagCollector`.
    - Narrowing: `NarrowingCollector` (if-statements), `TernaryNarrowingCollector` (ternaries) — anchored to the branch where the narrow holds, with a reason predicate extracted from the guard.
    - Call sites: `TraceCallCollector`.
 2. **`TraceReportRule`** runs once at the end on the virtual `CollectedDataNode`. For each `traceType()` call it joins the recorded events on `(functionKey, path)` filtered to lines `<=` the call line, sorts by `line → source position → rank` (so inline ternaries read cond-read → narrow → then-read, not narrow first), collapses repeated reads of the same type *except* right after a narrow (since the narrow is evidence and the read is the usage — they convey different things), and emits the delta chain as a PHPStan error.
 
-The CLI runs the same pipeline with a dump env var set, captures every chain as a JSON sentinel error, then filters to the `(file, line, variable)` you asked about.
+The CLI runs phpstan with its own `--error-format=typetrace`, which builds every chain from the collected data and prints them as JSON with the run's errors; `inspect` then filters to the `(file, line, variable)` you asked about.
 
 </details>
 

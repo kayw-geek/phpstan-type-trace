@@ -32,7 +32,7 @@ final class ChainBuilder
         $rank = static fn (string $o): int => match ($o) {
             'param' => 0,
             'narrow' => 1,
-            'assign', 'assign-op', 'assign-ref', 'array-write', 'foreach' => 3,
+            'assign', 'assign-op', 'assign-ref', 'array-write', 'foreach', 'phpdoc-var' => 3,
             default => 2,
         };
 

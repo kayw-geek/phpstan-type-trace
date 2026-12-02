@@ -11,6 +11,11 @@ parameters:
 		-
 			identifiers: [phpstanApi.method, phpstanApi.classConstant]
 			path: src/Collector/ExtensionAttribution.php
+		# The @var-override virtual node is internal. If it changes, the collector
+		# just stops matching (getNodeType() is only compared as a string).
+		-
+			identifiers: [phpstanApi.method, phpstanApi.classConstant]
+			path: src/Collector/VarTagCollector.php
 
 includes:
 	- extension.neon

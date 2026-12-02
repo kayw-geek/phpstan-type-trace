@@ -58,7 +58,7 @@ Three mutually exclusive shapes, distinguished by `found` and (when `found=false
 | `type`   | `string`              | yes      | PHPStan-inferred type at this point. |
 | `reason` | `string`              | no       | Human-readable predicate for `narrow` (e.g. `$x !== null`, `is_string($x)`), or compound-op kind for `assign-op`. |
 | `via`    | `list<string>`        | no       | Third-party PHPStan extensions (short class names) that shaped this type. Absent if none attributed. |
-| `decl`   | `string`              | no       | Property reads only: where the property type is declared, e.g. `@property-read App\\Foo::$bar at /abs/Foo.php:12`. |
+| `decl`   | `string`              | no       | Where the type is written down. Property reads: the declaration, e.g. `@property-read App\\Foo::$bar at /abs/Foo.php:12`. Assigns from a method call: the signature, e.g. `returns App\\Foo|null: App\\Repo::find() at /abs/Repo.php:30`. |
 
 `origin` is one of:
 
@@ -70,6 +70,7 @@ Three mutually exclusive shapes, distinguished by `found` and (when `found=false
 | `assign-ref`  | `$x = &$other` |
 | `array-write` | `$x[] = …`, `$x['k'] = …` |
 | `foreach`     | `foreach ($xs as $k => $x)`: key / value type of the iterable. |
+| `phpdoc-var`  | A `@var` tag overrode the inferred type. |
 | `narrow`      | Type narrowed by `if` / ternary guard. Carries `reason`. |
 | `read`        | Bare read / property fetch / static prop fetch. |
 
@@ -132,6 +133,28 @@ Three mutually exclusive shapes, distinguished by `found` and (when `found=false
 | `candidates` | `list<string>`  | Variable paths tracked at this line. Empty when `reason=no_var_at_line`. |
 
 Note: this shape has **no `path` field** (the user didn't supply one). Consumers should branch on `path` presence or on the `reason` value.
+
+### 4. `explain --json`
+
+```json
+{
+  "apiVersion": 1,
+  "errors": [
+    {
+      "file": "/abs/app/Foo.php",
+      "line": 42,
+      "message": "Cannot access property $id on App\\Person|null.",
+      "identifier": "property.nonObject",
+      "matches": [
+        { "path": "$person", "functionKey": "/abs/app/Foo.php::App\\Foo::bar", "chain": [ /* ChainEvent */ ] }
+      ],
+      "candidates": ["$person", "$person->id"]
+    }
+  ]
+}
+```
+
+`matches` holds the chains whose type at `line` the message quotes verbatim (longest quoted type wins), cut at `line`. It is empty when no tracked variable's type appears in the message; `candidates` then lists what is tracked at that line.
 
 ## Consumer guidance
 

@@ -28,6 +28,7 @@ use PHPStan\Type\VerbosityLevel;
  *     type: string,
  *     origin: string,
  *     via?: list<string>,
+ *     decl?: string,
  * }>
  */
 final class AssignCollector implements Collector
@@ -60,6 +61,11 @@ final class AssignCollector implements Collector
         $via = $this->extensionAttribution->ofExpr($node->expr, $scope);
         if ($via !== []) {
             $event['via'] = $via;
+        }
+
+        $decl = Declaration::ofCall($node->expr, $scope);
+        if ($decl !== null) {
+            $event['decl'] = $decl;
         }
 
         return $event;

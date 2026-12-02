@@ -43,6 +43,12 @@ services:
 		class: Kayw\PhpstanTypeTrace\Collector\ForeachCollector
 		tags: [phpstan.collector]
 	-
+		class: Kayw\PhpstanTypeTrace\Collector\VarTagCollector
+		tags: [phpstan.collector]
+	-
+		class: Kayw\PhpstanTypeTrace\Collector\AssignVarTagCollector
+		tags: [phpstan.collector]
+	-
 		class: Kayw\PhpstanTypeTrace\Collector\NarrowingCollector
 		tags: [phpstan.collector]
 	-
@@ -52,6 +58,8 @@ services:
 		class: Kayw\PhpstanTypeTrace\Collector\ExtensionAttribution
 	-
 		class: Kayw\PhpstanTypeTrace\History\ChainBuilder
+	errorFormatter.typetrace:
+		class: Kayw\PhpstanTypeTrace\Formatter\TraceErrorFormatter
 	-
 		class: Kayw\PhpstanTypeTrace\Rule\TraceReportRule
 		tags: [phpstan.rules.rule]
