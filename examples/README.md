@@ -8,10 +8,12 @@ CLI printed for that file.
 nothing executes in the browser. The point is to read 5 representative chains
 in 10 seconds without installing anything.
 
-To run it on your own code: `composer require --dev kayw-geek/phpstan-type-trace`.
+To run it on your own code: `composer global require kayw-geek/phpstan-type-trace`,
+then `phpstan-trace inspect <file>:<line> <var>` in the project (see the
+[main README](../README.md#install)).
 
-**v0.2 (planned)** — bundle `php-wasm` + `phpstan.phar` so the right pane
-recomputes on edit. Then the name earns the word "playground".
+**Planned:** bundle `php-wasm` + `phpstan.phar` so the right pane recomputes
+on edit. Then the name earns the word "playground".
 
 ## Dev
 

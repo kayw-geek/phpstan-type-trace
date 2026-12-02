@@ -1,73 +1,127 @@
 # phpstan-type-trace
 
-🌐 **[Live examples →](https://kayw-geek.github.io/phpstan-type-trace/)** — read 5 real chains in 10 seconds, no install.
+Ask PHPStan where a type came from, instead of guessing from the code.
 
-When PHPStan tells you:
+🌐 **[Live examples →](https://kayw-geek.github.io/phpstan-type-trace/)** read 5 real chains in 10 seconds, no install.
 
-    Parameter #1 $amount of method format() expects float, float|null given.
-
-You know the final type at the call site. You don't know which assign, which param, or which missing narrow put the `null` there. You scroll up, guess, get it wrong, repeat.
-
-This extension prints the full chain — every event that shaped the variable up to that line:
+PHPStan reports the type at the failing line:
 
 ```
-$amount · App\PriceCalculator::format [src/PriceCalculator.php] (up to L25)
-  L16  param   float|null
-  L20  narrow  Webmozart\Assert\Assert::notNull($amount)  =>  float    via AssertTypeSpecifyingExtension
-  L25  read    float
+src/EstateReport.php:40  Cannot access property $id on App\Models\Person|null.
 ```
 
-One command, zero source edits, third-party extensions attributed.
+Without this tool, an agent (or you) works out the `|null` by reading code: open the method, follow the assignments, guess what the helpers return, miss the larastan magic property or the `@var` that overrode the inference. The fix is only as good as that guess.
 
-![Hero](docs/hero.png)
+`phpstan-trace` gets the answer from PHPStan itself, every event that shaped the variable up to that line:
 
-Above: a longer chain from real larastan code — nine events including three `narrow` rows that show *why* the type tightened.
+```
+$first · build [src/EstateReport.php] (up to L40)
+  L12  assign  App\Models\Person       returns App\Models\Person: App\Models\Household::client() at src/Models/Household.php:88
+  L14  assign  App\Models\Person|null  returns App\Models\Person|null: App\Models\Household::spouse() at src/Models/Household.php:93
+```
+
+Now the question is concrete: `null` enters only in the `else` branch, from `Household::spouse()`. Is a household without a spouse possible there? That decides the fix: a guard, or a non-null accessor. A `?->` that hides a real bug isn't it.
+
+## What a chain tells you
+
+Each event is a point where PHPStan's type for the variable was set or changed, with the type at that point:
+
+- **Where it was set:** `param`, `assign`, `assign-op`, `foreach`, `array-write`, `assign-ref`.
+- **Where it was narrowed, and by what:** `narrow` with the guard, e.g. `$x !== null`, `$x instanceof Foo`, `Assert::notNull($x)`.
+- **Where the type is declared:** `decl` points at the `@property-read` line, native property or method signature that produced a `Foo|null`.
+- **Which extension shaped it:** `via` names a larastan, webmozart/assert or other extension behind a type you didn't expect.
+- **When a `@var` overrode inference:** `phpdoc-var`.
+
+![A longer chain from real larastan code](docs/hero.png)
 
 ## Install
+
+The CLI needs nothing in your project, only PHPStan 2.x already set up there:
+
+```bash
+composer global require kayw-geek/phpstan-type-trace
+```
+
+Put Composer's global bin directory on your `PATH` (`composer global config bin-dir --absolute` prints it). In a project, `phpstan-trace` runs the project's own `vendor/bin/phpstan` with its config, and loads the extension from the global install.
+
+Then teach your agent to use it (next section).
+
+## Use it with AI agents
+
+The bundled skill, [`skills/phpstan-trace/SKILL.md`](skills/phpstan-trace/SKILL.md), tells an agent when a trace is worth running, how to read the chain, and how to explain a whole baseline in one run.
+
+- Agents that read Agent Skills (Claude Code, Codex, Cursor and the others the [`skills`](https://github.com/vercel-labs/skills) CLI supports):
+
+  ```bash
+  npx skills add kayw-geek/phpstan-type-trace
+  ```
+
+- Claude Code, as a plugin:
+
+  ```
+  /plugin marketplace add kayw-geek/phpstan-type-trace
+  /plugin install phpstan-type-trace@kayw-geek
+  ```
+
+- Any other agent: add this to its instructions file (`AGENTS.md`, `CLAUDE.md`, ...):
+
+  ```markdown
+  For a PHPStan type error whose cause the source doesn't show, run
+  `phpstan-trace inspect <file>:<line> <var> --json` and fix where the chain shows
+  the wrong type entering. For many errors (e.g. a baseline), run
+  `phpstan-trace explain <paths> --identifier=<regex> --no-ignore --json`.
+  ```
+
+## CLI
+
+**One variable at one line:**
+
+```bash
+phpstan-trace inspect src/EstateReport.php:40 first
+phpstan-trace inspect src/EstateReport.php:40 'household->spouse'
+```
+
+The variable is optional: if only one is tracked at that line it's picked, otherwise the candidates are listed.
+
+**Every error in one phpstan run** (e.g. to work through a baseline):
+
+```bash
+phpstan-trace explain app/Http --identifier=nonObject --no-ignore
+```
+
+For each error it prints the chain of the variable whose type the message names (the `Person|null` above). `--no-ignore` drops `ignoreErrors` and baselines, so errors a baseline hides are explained too.
+
+| Option | |
+|---|---|
+| `--json` | Machine-readable output for agents and tools. Versioned schema: [`docs/json-api.md`](docs/json-api.md). |
+| `--identifier=REGEX` | `explain` only: keep errors whose identifier matches. |
+| `--no-ignore` | `explain` only: ignore the config's `ignoreErrors` and baselines. |
+| `--memory-limit=2G` | Passed to phpstan. |
+| `--configuration=PATH` | Project phpstan config, if not `phpstan.neon(.dist)` / `phpstan.dist.neon`. |
+| `--phpstan=PATH` | phpstan binary, if not `vendor/bin/phpstan`. |
+
+Run it where you run phpstan: same directory and env vars, inside the container if phpstan only works there.
+
+## Use it in PhpStorm
+
+[![JetBrains Plugin](https://img.shields.io/jetbrains/plugin/v/31962-phpstan-type-trace?label=PhpStorm%20plugin)](https://plugins.jetbrains.com/plugin/31962-phpstan-type-trace)
+
+Put the caret on a variable and run **Trace Type at Caret**: the chain opens in a tool window with clickable lines and `via` pills. The plugin runs this CLI from your project's `vendor/`, so it needs the per-project install below.
+
+## Per-project install
+
+Needed for the PhpStorm plugin and for `traceType()` markers:
 
 ```bash
 composer require --dev kayw-geek/phpstan-type-trace
 ```
 
-Auto-registered via [phpstan-extension-installer](https://github.com/phpstan/extension-installer). Otherwise add to `phpstan.neon`:
+It registers itself through [phpstan/extension-installer](https://github.com/phpstan/extension-installer); without it, include `vendor/kayw-geek/phpstan-type-trace/extension.neon` in `phpstan.neon`. The CLI is then `./vendor/bin/phpstan-trace`.
 
-```neon
-includes:
-    - vendor/kayw-geek/phpstan-type-trace/extension.neon
-```
+<details>
+<summary><strong><code>traceType()</code> markers</strong></summary>
 
-Or install the CLI once for every project, leaving projects untouched:
-
-```bash
-composer global require kayw-geek/phpstan-type-trace
-phpstan-trace inspect src/Foo.php:42 myVar   # Composer's global bin dir on PATH
-```
-
-It runs each project's own `vendor/bin/phpstan` and config, and loads the extension from the global install. `traceType()` markers need the per-project install.
-
-## Usage
-
-### CLI — inspect any line, no source edits
-
-```bash
-./vendor/bin/phpstan-trace inspect src/Foo.php:42 myVar
-```
-
-Variable name is optional — if only one variable has events at the target line, it's auto-picked. Otherwise the candidates are listed.
-
-Pass `--json` for machine-readable output (handy for IDE plugins, agents, and CI). Schema is versioned and documented in [`docs/json-api.md`](docs/json-api.md); pin with `--api-version=N`.
-
-### CLI — explain every error in one run
-
-```bash
-./vendor/bin/phpstan-trace explain app/Http --identifier=nonObject --no-ignore
-```
-
-Runs phpstan once and, for each error, prints the chain of the variable whose type the message names (the `Foo|null` in "Cannot call method bar() on Foo|null"). `--no-ignore` drops `ignoreErrors` and baselines, so it explains the errors a baseline hides.
-
-### `traceType()` — drop in a marker, get the chain on your next phpstan run
-
-No extra command. Just call `traceType($var)` anywhere, then run `vendor/bin/phpstan analyse` like you always do — the chain shows up as a phpstan error at that line.
+Call `traceType($var)` anywhere and run `vendor/bin/phpstan analyse` as usual; the chain shows up as a phpstan error at that line.
 
 ```php
 function compute(?float $discount = null): float
@@ -79,28 +133,21 @@ function compute(?float $discount = null): float
 ```
 
 ```
- ------ -----------------------------------------------------------
-  Line   PriceCalculator.php
- ------ -----------------------------------------------------------
   5      Type chain for $discount in compute — after ??=
            L3   param      float|null
            L4   assign-op  float
- ------ -----------------------------------------------------------
 ```
 
-`traceType()` is a runtime no-op (autoloaded from `src/runtime.php`), so leaving a stray call in production code does nothing — it only emits during static analysis.
+`traceType(mixed $value, ?string $reason = null): void` is a runtime no-op, so a stray call does nothing in production. `$value` is a variable, property fetch or static property; for other expressions only the type at that point is printed.
 
-Signature:
+</details>
 
-```php
-function traceType(mixed $value, ?string $reason = null): void
-```
+<details>
+<summary><strong>Reference: events, <code>via</code>, limitations, internals</strong></summary>
 
-`$value` accepts a variable, property fetch (`$this->x`), or static property (`Foo::$bar`). For arbitrary expressions, only the snapshot type is printed. `$reason` is a string literal shown in the chain header.
+### Events
 
-## What gets captured
-
-| Source                    | Origin label  | Example                                  | `via` |
+| Source                    | Origin        | Example                                  | `via` |
 | ------------------------- | ------------- | ---------------------------------------- | :---: |
 | Function/method params    | `param`       | `function f(int $x)`                     |       |
 | Closure / arrow-fn params | `param`       | `fn(int $x) => ...`                      |       |
@@ -109,79 +156,31 @@ function traceType(mixed $value, ?string $reason = null): void
 | Reference assignment      | `assign-ref`  | `$x = &$other;`                          |       |
 | Array write               | `array-write` | `$x[] = 'y'; $x['k'] = $v;`              |       |
 | Foreach binding           | `foreach`     | `foreach ($xs as $k => $x)`              | ✓     |
-| `@var` override           | `phpdoc-var`  | `/** @var Foo $x */`                     | ✓     |
-| Property fetch            | `read`        | `$this->foo`                             | ✓     |
+| `@var` override           | `phpdoc-var`  | `/** @var Foo $x */`                     |       |
+| Property fetch            | `read`        | `$this->foo`, `$this->user()->name`      | ✓     |
 | Static property fetch     | `read`        | `Foo::$bar`                              | ✓     |
 | Variable read             | `read`        | bare `$x` usage                          |       |
 | If / ternary narrowing    | `narrow`      | `if (is_string($x))`, `$x ?? 'd'`, etc.  | ✓     |
 
-`narrow` events carry a `reason` showing the predicate that justified the narrowing (`is_string($x)`, `$x instanceof Foo`, `$x !== null`, ...), anchored to the branch where the narrow takes effect. Same-line events are ordered by source position, so an inline ternary reads cause → effect: the cond-read first, then the narrow, then the then-branch read.
+Same-line events are ordered by source position, so an inline ternary reads cause then effect.
 
-**`via` — third-party extension attribution.** When the inferred type was shaped by a third-party PHPStan extension, the extension's short class name is appended (`via NewModelQueryDynamicMethodReturnTypeExtension`, `via AssertTypeSpecifyingExtension`, ...). Three categories are attributed today: dynamic return type (assign / assign-op), type-specifying (narrow), and properties class reflection (read). Detection is by source-file location — official add-ons like `phpstan/phpstan-webmozart-assert` that ship under the `PHPStan\` namespace are still attributed; only classes shipped by `phpstan/phpstan` core are filtered out.
+### `via`
 
-When the inferred type surprises you, `via` tells you which extension to blame (or thank) without grepping the vendor tree.
+The short class name of a third-party PHPStan extension that shaped the type: dynamic return type extensions on assigns, type-specifying extensions on narrows, properties class reflection extensions on reads. Official add-ons under the `PHPStan\` namespace (e.g. `phpstan/phpstan-webmozart-assert`) count as third-party; only `phpstan/phpstan` core is filtered out.
 
-**Not attributed yet:** type-specifying calls used as bare statements (`Assert::notNull($x);` outside any `if` / ternary). PHPStan still narrows the scope but no `narrow` event is emitted. Wrap the call in an `if` if you need the attribution.
+Not attributed: a type-specifying call used as a bare statement (`Assert::notNull($x);` outside an `if` or ternary).
 
-## Limitations
+### Limitations
 
 - Loops report the post-fixpoint type, not per-iteration deltas.
-- Multiple closures inside the same enclosing function share one bucket. Same-named vars across sibling closures may collide.
-- Cannot follow values across function boundaries.
+- Closures inside the same function share one bucket, so same-named variables in sibling closures may collide.
+- Values aren't followed across function boundaries; `decl` points at the callee's signature instead.
+- Only argument-less calls can be part of a path (`$this->user()->name`, not `find(1)->name`).
 - Ref-aliases (`$alias = &$x; $alias[] = 'y';`) show only the snapshot at the call.
 
-## Use it in PhpStorm
+### How it works
 
-[![JetBrains Plugin](https://img.shields.io/jetbrains/plugin/v/31962-phpstan-type-trace?label=PhpStorm%20plugin)](https://plugins.jetbrains.com/plugin/31962-phpstan-type-trace)
-
-Install the companion plugin to read chains inside the editor — caret on a variable, run **Trace Type at Caret**, and the chain renders in a dedicated tool window with clickable line numbers, copyable types, and `via <Extension>` attribution pills.
-
-The plugin shells out to this CLI, so the package above must be installed in your project's `vendor/`. Marketplace page: <https://plugins.jetbrains.com/plugin/31962-phpstan-type-trace>.
-
-## Use it with AI agents
-
-Agents fixing PHPStan errors tend to guess at types. The bundled skill, [`skills/phpstan-trace/SKILL.md`](skills/phpstan-trace/SKILL.md), tells an agent when a trace is worth running, how to read the chain, and how to explain a whole baseline in one run.
-
-1. Make the CLI available, per project or globally (see [Install](#install)).
-2. Give the agent the skill:
-   - Agents that read Agent Skills (Claude Code, Codex, Cursor and the others the [`skills`](https://github.com/vercel-labs/skills) CLI supports):
-
-     ```bash
-     npx skills add kayw-geek/phpstan-type-trace
-     ```
-
-   - Claude Code, as a plugin:
-
-     ```
-     /plugin marketplace add kayw-geek/phpstan-type-trace
-     /plugin install phpstan-type-trace@kayw-geek
-     ```
-
-   - Any other agent: add this to its instructions file (`AGENTS.md`, `CLAUDE.md`, ...):
-
-     ```markdown
-     For a PHPStan type error whose cause the source doesn't show, run
-     `phpstan-trace inspect <file>:<line> <var> --json` and fix where the chain shows
-     the wrong type entering. For many errors (e.g. a baseline), run
-     `phpstan-trace explain <paths> --identifier=<regex> --no-ignore --json`.
-     Use `./vendor/bin/phpstan-trace` if the project installs it.
-     ```
-
-<details>
-<summary><strong>How it works</strong></summary>
-
-Two-phase PHPStan pipeline:
-
-1. **Collectors** (one per event kind) record every relevant AST event with `(file, functionKey, path, line, pos, type, origin)`:
-   - Param entry: `ParamInFunctionCollector`, `ParamInMethodCollector`, `ParamInClosureCollector`, `ParamInArrowFunctionCollector` — hooked on PHPStan's `In*Node` virtual nodes so scope is already inside the function when params are read.
-   - Reads: `VarReadCollector`, `PropertyFetchCollector`, `StaticPropertyFetchCollector`.
-   - Writes: `AssignCollector`, `AssignOpCollector` (covers all 13 compound-op subclasses), `AssignRefCollector`, `ArrayWriteCollector`, `ForeachCollector`.
-   - `@var` overrides: `VarTagCollector`, `AssignVarTagCollector`.
-   - Narrowing: `NarrowingCollector` (if-statements), `TernaryNarrowingCollector` (ternaries) — anchored to the branch where the narrow holds, with a reason predicate extracted from the guard.
-   - Call sites: `TraceCallCollector`.
-2. **`TraceReportRule`** runs once at the end on the virtual `CollectedDataNode`. For each `traceType()` call it joins the recorded events on `(functionKey, path)` filtered to lines `<=` the call line, sorts by `line → source position → rank` (so inline ternaries read cond-read → narrow → then-read, not narrow first), collapses repeated reads of the same type *except* right after a narrow (since the narrow is evidence and the read is the usage — they convey different things), and emits the delta chain as a PHPStan error.
-
-The CLI runs phpstan with its own `--error-format=typetrace`, which builds every chain from the collected data and prints them as JSON with the run's errors; `inspect` then filters to the `(file, line, variable)` you asked about.
+Collectors (one per event kind) record every relevant node with its file, function, variable path, line, position, type and origin. The CLI runs phpstan with its own `--error-format=typetrace`, which joins the collected data into chains per function and variable and prints them as JSON with the run's errors; `inspect` and `explain` pick from that. `traceType()` uses a rule on `CollectedDataNode` that builds the same chains and reports them as errors.
 
 </details>
 
