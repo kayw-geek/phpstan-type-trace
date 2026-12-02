@@ -160,6 +160,9 @@ function projectChainForJson(array $chain): array
         if (isset($event['via']) && $event['via'] !== []) {
             $projected['via'] = $event['via'];
         }
+        if (isset($event['decl'])) {
+            $projected['decl'] = $event['decl'];
+        }
         $out[] = $projected;
     }
     return $out;
@@ -524,7 +527,7 @@ function originColor(string $origin): string
 {
     return match ($origin) {
         'param'                                            => 'text-green',
-        'assign', 'assign-op', 'assign-ref', 'array-write' => 'text-yellow',
+        'assign', 'assign-op', 'assign-ref', 'array-write', 'foreach' => 'text-yellow',
         'narrow'                                           => 'text-magenta',
         default                                            => 'text-gray',  // read
     };
@@ -587,6 +590,9 @@ function renderChainPretty(array $match, int $line, string $cwd): void
         $reasonHtml = $reason !== null
             ? '<span class="text-gray ml-2">(' . htmlentities($reason) . ')</span>'
             : '';
+        $declHtml = isset($event['decl'])
+            ? '<span class="text-gray ml-2">declared ' . htmlentities(str_replace($cwd . '/', '', $event['decl'])) . '</span>'
+            : '';
         render(<<<HTML
             <div class="pl-2">
                 <span class="text-gray w-{$lineWidth}">{$lineLabel}</span>
@@ -594,6 +600,7 @@ function renderChainPretty(array $match, int $line, string $cwd): void
                 <span class="ml-2">{$type}</span>
                 {$reasonHtml}
                 {$viaHtml}
+                {$declHtml}
             </div>
         HTML);
     }

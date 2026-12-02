@@ -58,6 +58,7 @@ Three mutually exclusive shapes, distinguished by `found` and (when `found=false
 | `type`   | `string`              | yes      | PHPStan-inferred type at this point. |
 | `reason` | `string`              | no       | Human-readable predicate for `narrow` (e.g. `$x !== null`, `is_string($x)`), or compound-op kind for `assign-op`. |
 | `via`    | `list<string>`        | no       | Third-party PHPStan extensions (short class names) that shaped this type. Absent if none attributed. |
+| `decl`   | `string`              | no       | Property reads only: where the property type is declared, e.g. `@property-read App\\Foo::$bar at /abs/Foo.php:12`. |
 
 `origin` is one of:
 
@@ -68,6 +69,7 @@ Three mutually exclusive shapes, distinguished by `found` and (when `found=false
 | `assign-op`   | `$x += …`, `$x ??= …`, etc. |
 | `assign-ref`  | `$x = &$other` |
 | `array-write` | `$x[] = …`, `$x['k'] = …` |
+| `foreach`     | `foreach ($xs as $k => $x)`: key / value type of the iterable. |
 | `narrow`      | Type narrowed by `if` / ternary guard. Carries `reason`. |
 | `read`        | Bare read / property fetch / static prop fetch. |
 

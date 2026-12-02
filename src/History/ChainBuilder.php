@@ -10,7 +10,7 @@ final class ChainBuilder
      * Sort events for display and collapse only noise.
      *
      * Sort: line ascending, then source file position ascending, then rank
-     * (param < narrow < read < assign/assign-op/assign-ref/array-write). The
+     * (param < narrow < read < assign/assign-op/assign-ref/array-write/foreach). The
      * position tiebreak is what makes inline ternaries readable: the cond
      * read of `$x` precedes the narrow event (anchored at the if-branch's
      * file pos), which precedes the then-branch read of `$x`. Without it,
@@ -24,15 +24,15 @@ final class ChainBuilder
      * param, and narrow events always survive — the user is tracing *flow*,
      * not just type-changes.
      *
-     * @param list<array{line: int, pos?: int, type: string, origin: string, reason?: string, via?: list<string>}> $events
-     * @return list<array{line: int, pos?: int, type: string, origin: string, reason?: string, via?: list<string>}>
+     * @param list<array{line: int, pos?: int, type: string, origin: string, reason?: string, via?: list<string>, decl?: string}> $events
+     * @return list<array{line: int, pos?: int, type: string, origin: string, reason?: string, via?: list<string>, decl?: string}>
      */
     public function build(array $events): array
     {
         $rank = static fn (string $o): int => match ($o) {
             'param' => 0,
             'narrow' => 1,
-            'assign', 'assign-op', 'assign-ref', 'array-write' => 3,
+            'assign', 'assign-op', 'assign-ref', 'array-write', 'foreach' => 3,
             default => 2,
         };
 

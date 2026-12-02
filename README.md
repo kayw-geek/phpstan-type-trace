@@ -91,6 +91,7 @@ function traceType(mixed $value, ?string $reason = null): void
 | Compound assignment       | `assign-op`   | `$x += 1; $x ??= 'def';`                 | ✓     |
 | Reference assignment      | `assign-ref`  | `$x = &$other;`                          |       |
 | Array write               | `array-write` | `$x[] = 'y'; $x['k'] = $v;`              |       |
+| Foreach binding           | `foreach`     | `foreach ($xs as $k => $x)`              | ✓     |
 | Property fetch            | `read`        | `$this->foo`                             | ✓     |
 | Static property fetch     | `read`        | `Foo::$bar`                              | ✓     |
 | Variable read             | `read`        | bare `$x` usage                          |       |

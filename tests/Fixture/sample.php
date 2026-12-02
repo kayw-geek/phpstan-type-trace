@@ -22,3 +22,11 @@ function widening(): void
     }
     traceType($x);
 }
+
+/** @param array<string, ?int> $counts */
+function loop(array $counts): void
+{
+    foreach ($counts as $name => $count) {
+        traceType($count);
+    }
+}

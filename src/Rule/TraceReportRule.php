@@ -8,6 +8,7 @@ use Kayw\PhpstanTypeTrace\Collector\ArrayWriteCollector;
 use Kayw\PhpstanTypeTrace\Collector\AssignCollector;
 use Kayw\PhpstanTypeTrace\Collector\AssignOpCollector;
 use Kayw\PhpstanTypeTrace\Collector\AssignRefCollector;
+use Kayw\PhpstanTypeTrace\Collector\ForeachCollector;
 use Kayw\PhpstanTypeTrace\Collector\NarrowingCollector;
 use Kayw\PhpstanTypeTrace\Collector\ParamInArrowFunctionCollector;
 use Kayw\PhpstanTypeTrace\Collector\ParamInClosureCollector;
@@ -44,6 +45,7 @@ final class TraceReportRule implements Rule
         AssignOpCollector::class,
         AssignRefCollector::class,
         ArrayWriteCollector::class,
+        ForeachCollector::class,
         NarrowingCollector::class,
         TernaryNarrowingCollector::class,
     ];
@@ -54,6 +56,7 @@ final class TraceReportRule implements Rule
         ParamInMethodCollector::class,
         ParamInClosureCollector::class,
         ParamInArrowFunctionCollector::class,
+        ForeachCollector::class,
         NarrowingCollector::class,
         TernaryNarrowingCollector::class,
     ];
@@ -87,7 +90,7 @@ final class TraceReportRule implements Rule
     }
 
     /**
-     * @return array<string, list<array{line:int,pos?:int,functionKey:string,path:string,type:string,origin:string,reason?:string,via?:list<string>}>>
+     * @return array<string, list<array{line:int,pos?:int,functionKey:string,path:string,type:string,origin:string,reason?:string,via?:list<string>,decl?:string}>>
      */
     private function collectEventsByFile(CollectedDataNode $node): array
     {
@@ -98,12 +101,12 @@ final class TraceReportRule implements Rule
             foreach ($collected as $file => $items) {
                 foreach ($items as $item) {
                     if ($emitsLists) {
-                        /** @var list<array{line:int,pos?:int,functionKey:string,path:string,type:string,origin:string,reason?:string,via?:list<string>}> $item */
+                        /** @var list<array{line:int,pos?:int,functionKey:string,path:string,type:string,origin:string,reason?:string,via?:list<string>,decl?:string}> $item */
                         foreach ($item as $event) {
                             $eventsByFile[$file][] = $event;
                         }
                     } else {
-                        /** @var array{line:int,pos?:int,functionKey:string,path:string,type:string,origin:string,via?:list<string>} $item */
+                        /** @var array{line:int,pos?:int,functionKey:string,path:string,type:string,origin:string,via?:list<string>,decl?:string} $item */
                         $eventsByFile[$file][] = $item;
                     }
                 }
@@ -116,7 +119,7 @@ final class TraceReportRule implements Rule
      * Dump every chain per (file, functionKey, path) as a JSON sentinel error.
      * Consumed by the phpstan-trace CLI, not meant for human reading.
      *
-     * @param array<string, list<array{line:int,pos?:int,functionKey:string,path:string,type:string,origin:string,reason?:string,via?:list<string>}>> $eventsByFile
+     * @param array<string, list<array{line:int,pos?:int,functionKey:string,path:string,type:string,origin:string,reason?:string,via?:list<string>,decl?:string}>> $eventsByFile
      * @return list<IdentifierRuleError>
      */
     private function dumpAllChains(array $eventsByFile): array
@@ -164,7 +167,7 @@ final class TraceReportRule implements Rule
 
     /**
      * @param array{line:int,functionKey:string,functionLabel:string,path:?string,argType:string,reason:?string} $trace
-     * @param list<array{line:int,pos?:int,functionKey:string,path:string,type:string,origin:string,reason?:string,via?:list<string>}> $fileEvents
+     * @param list<array{line:int,pos?:int,functionKey:string,path:string,type:string,origin:string,reason?:string,via?:list<string>,decl?:string}> $fileEvents
      */
     private function buildError(string $file, array $trace, array $fileEvents): IdentifierRuleError
     {
@@ -178,7 +181,7 @@ final class TraceReportRule implements Rule
 
     /**
      * @param array{line:int,functionKey:string,functionLabel:string,path:?string,argType:string,reason:?string} $trace
-     * @param list<array{line:int,pos?:int,functionKey:string,path:string,type:string,origin:string,reason?:string,via?:list<string>}> $fileEvents
+     * @param list<array{line:int,pos?:int,functionKey:string,path:string,type:string,origin:string,reason?:string,via?:list<string>,decl?:string}> $fileEvents
      */
     private function renderMessage(array $trace, array $fileEvents): string
     {
@@ -219,7 +222,8 @@ final class TraceReportRule implements Rule
                 continue;
             }
             $suffix = isset($entry['reason']) ? '  (' . $entry['reason'] . ')' : '';
-            $lines[] = sprintf('  L%-5d %-10s %s%s%s', $entry['line'], $entry['origin'], $entry['type'], $suffix, $viaSuffix);
+            $declSuffix = isset($entry['decl']) ? '  declared ' . $entry['decl'] : '';
+            $lines[] = sprintf('  L%-5d %-10s %s%s%s%s', $entry['line'], $entry['origin'], $entry['type'], $suffix, $viaSuffix, $declSuffix);
         }
         return implode("\n", $lines);
     }

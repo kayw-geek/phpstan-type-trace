@@ -56,7 +56,7 @@ Rule of thumb: if you'd confidently write the fix in under 30 seconds from readi
    ```
 
 3. Read the returned `chain` array. Each entry has `line`, `origin` (`param`,
-   `assign`, `assign-op`, `assign-ref`, `array-write`, `narrow`, `read`), and
+   `assign`, `assign-op`, `assign-ref`, `array-write`, `foreach`, `narrow`, `read`), and
    the **inferred type at that point** (PHPStan's full description — including
    generics, array shapes, union narrowing, template parameters). Two optional
    fields may also appear:
