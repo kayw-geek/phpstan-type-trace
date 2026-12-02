@@ -9,7 +9,7 @@ parameters:
 		# promise but the surface is small and the failure mode is benign (empty
 		# attribution if the API shifts).
 		-
-			identifier: phpstanApi.method
+			identifiers: [phpstanApi.method, phpstanApi.classConstant]
 			path: src/Collector/ExtensionAttribution.php
 
 includes:

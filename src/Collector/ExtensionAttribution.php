@@ -14,9 +14,9 @@ use PhpParser\Node\Name;
 use PHPStan\Analyser\Scope;
 use PHPStan\Analyser\TypeSpecifierContext;
 use PHPStan\DependencyInjection\Container;
-use PHPStan\DependencyInjection\Type\DynamicReturnTypeExtensionRegistryProvider;
 use PHPStan\Reflection\PropertiesClassReflectionExtension;
 use PHPStan\Reflection\ReflectionProvider;
+use PHPStan\Type\DynamicReturnTypeExtensionRegistry;
 use PHPStan\Type\FunctionTypeSpecifyingExtension;
 use PHPStan\Type\MethodTypeSpecifyingExtension;
 use PHPStan\Type\StaticMethodTypeSpecifyingExtension;
@@ -43,9 +43,19 @@ final class ExtensionAttribution
 {
     public function __construct(
         private readonly Container $container,
-        private readonly DynamicReturnTypeExtensionRegistryProvider $registryProvider,
         private readonly ReflectionProvider $reflectionProvider,
     ) {}
+
+    private ?DynamicReturnTypeExtensionRegistry $dynamicReturnTypeRegistry = null;
+
+    private function dynamicReturnTypeRegistry(): DynamicReturnTypeExtensionRegistry
+    {
+        // PHPStan < 2.3 wraps the registry in a provider; later versions autowire it directly.
+        $provider = 'PHPStan\\DependencyInjection\\Type\\DynamicReturnTypeExtensionRegistryProvider';
+        return $this->dynamicReturnTypeRegistry ??= class_exists($provider)
+            ? $this->container->getByType($provider)->getRegistry() // @phpstan-ignore argument.type (class removed in 2.3, so not a class-string there)
+            : $this->container->getByType(DynamicReturnTypeExtensionRegistry::class);
+    }
 
     /**
      * @return list<string> short class names, empty if none matched
@@ -135,7 +145,7 @@ final class ExtensionAttribution
         } catch (Throwable) {
             return [];
         }
-        $registry = $this->registryProvider->getRegistry();
+        $registry = $this->dynamicReturnTypeRegistry();
         $names = [];
         foreach ($varType->getObjectClassNames() as $className) {
             foreach ($registry->getDynamicMethodReturnTypeExtensionsForClass($className) as $ext) {
@@ -169,7 +179,7 @@ final class ExtensionAttribution
         } catch (Throwable) {
             return [];
         }
-        $registry = $this->registryProvider->getRegistry();
+        $registry = $this->dynamicReturnTypeRegistry();
         $names = [];
         foreach ($registry->getDynamicStaticMethodReturnTypeExtensionsForClass($className) as $ext) {
             if (self::isThirdParty($ext::class) && $ext->isStaticMethodSupported($methodReflection)) {
@@ -191,7 +201,7 @@ final class ExtensionAttribution
             return [];
         }
         $functionReflection = $this->reflectionProvider->getFunction($call->name, $scope);
-        $registry = $this->registryProvider->getRegistry();
+        $registry = $this->dynamicReturnTypeRegistry();
         $names = [];
         foreach ($registry->getDynamicFunctionReturnTypeExtensions($functionReflection) as $ext) {
             if (self::isThirdParty($ext::class) && $ext->isFunctionSupported($functionReflection)) {

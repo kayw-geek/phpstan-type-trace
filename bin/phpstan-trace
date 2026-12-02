@@ -88,7 +88,7 @@ function main(array $argv): void
     $json = !empty($options['json']);
     $apiVersion = resolveApiVersion($options['api-version'] ?? null);
 
-    $chains = runDump($phpstanBin, $absFile, $cwd);
+    $chains = runDump($phpstanBin, $absFile, $cwd, $options);
 
     if ($rawVar === null) {
         $candidates = candidatesAtLine($chains, $absFile, $line);
@@ -216,6 +216,9 @@ Options:
   --api-version=N     Pin JSON output schema version (default: latest = 1).
                       Errors on unsupported versions. Pretty mode ignores it.
   --phpstan=PATH      Override phpstan binary (default: ./vendor/bin/phpstan).
+  --configuration=PATH  Project phpstan config (default: phpstan.neon,
+                      phpstan.neon.dist or phpstan.dist.neon in --cwd).
+  --memory-limit=VAL  Passed to phpstan, e.g. 2G.
   --cwd=DIR           Override working directory used to resolve paths.
   -h, --help          Show this message.
 
@@ -289,16 +292,89 @@ function findPhpstan(string $cwd): ?string
     return null;
 }
 
+/** PHPStan's own lookup order when no --configuration is given. */
+function findConfig(string $cwd): ?string
+{
+    foreach (['phpstan.neon', 'phpstan.neon.dist', 'phpstan.dist.neon'] as $name) {
+        if (is_file($cwd . '/' . $name)) {
+            return realpath($cwd . '/' . $name) ?: $cwd . '/' . $name;
+        }
+    }
+    return null;
+}
+
+/**
+ * Load the extension from this checkout into the project's phpstan without a composer
+ * install: --autoload-file runs before PHPStan builds its container, so the collectors
+ * are autoloadable when extension.neon registers them.
+ *
+ * @return array{0: string, 1: string} [config, autoload file]
+ */
+function writeStandaloneFiles(?string $projectConfig): array
+{
+    $root = dirname(__DIR__);
+    $dir = sys_get_temp_dir() . '/phpstan-trace-' . getmypid();
+    if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+        fwrite(STDERR, "Could not create {$dir}\n");
+        exit(1);
+    }
+    $autoload = $dir . '/autoload.php';
+    $config = $dir . '/phpstan.neon';
+    file_put_contents($autoload, sprintf(<<<'PHP'
+        <?php
+        spl_autoload_register(static function (string $class): void {
+            $prefix = 'Kayw\\PhpstanTypeTrace\\';
+            if (str_starts_with($class, $prefix)) {
+                $file = %s . '/src/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+                if (is_file($file)) {
+                    require $file;
+                }
+            }
+        });
+        require_once %s . '/src/runtime.php';
+        PHP, var_export($root, true), var_export($root, true)));
+    $includes = [$root . '/extension.neon'];
+    if ($projectConfig !== null) {
+        array_unshift($includes, $projectConfig);
+    }
+    file_put_contents($config, "includes:\n" . implode('', array_map(
+        static fn (string $p): string => "\t- '" . str_replace("'", "''", $p) . "'\n",
+        $includes,
+    )));
+    register_shutdown_function(static function () use ($dir, $autoload, $config): void {
+        @unlink($autoload);
+        @unlink($config);
+        @rmdir($dir);
+    });
+    return [$config, $autoload];
+}
+
 /**
  * @return list<array{file:string, functionKey:string, path:string, chain:list<array{line:int,origin:string,type:string}>}>
  */
-function runDump(string $phpstanBin, string $absFile, string $cwd): array
+function runDump(string $phpstanBin, string $absFile, string $cwd, array $options): array
 {
-    $cmd = sprintf(
-        '%s analyse --error-format=json --no-progress %s',
-        escapeshellarg($phpstanBin),
-        escapeshellarg($absFile),
-    );
+    $args = ['analyse', '--error-format=json', '--no-progress'];
+    if (isset($options['memory-limit'])) {
+        $args[] = '--memory-limit=' . $options['memory-limit'];
+    }
+    $config = isset($options['configuration']) ? resolveFile($options['configuration'], $cwd) : findConfig($cwd);
+    if (isset($options['configuration']) && $config === null) {
+        fwrite(STDERR, "Config not found: {$options['configuration']}\n");
+        exit(1);
+    }
+    if (is_dir($cwd . '/vendor/kayw-geek/phpstan-type-trace')) {
+        // Installed in the project: its own config (or extension-installer) already loads the extension.
+        if ($config !== null) {
+            $args[] = '--configuration=' . $config;
+        }
+    } else {
+        [$tmpConfig, $tmpAutoload] = writeStandaloneFiles($config);
+        $args[] = '--configuration=' . $tmpConfig;
+        $args[] = '--autoload-file=' . $tmpAutoload;
+    }
+    $args[] = $absFile;
+    $cmd = escapeshellarg($phpstanBin) . ' ' . implode(' ', array_map('escapeshellarg', $args));
     $descriptors = [
         0 => ['pipe', 'r'],
         1 => ['pipe', 'w'],
