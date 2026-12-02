@@ -42,6 +42,7 @@ Each event is a point where PHPStan's type for the variable was set or changed, 
 - **Where the type is declared:** `decl` points at the `@property-read` line, native property or method signature that produced a `Foo|null`.
 - **Which extension shaped it:** `via` names a larastan, webmozart/assert or other extension behind a type you didn't expect.
 - **When a `@var` overrode inference:** `phpdoc-var`.
+- **What a call returned:** `call`, for an argument-less call that is dereferenced, like the `$request->user()` in `$request->user()->id`.
 
 ![A longer chain from real larastan code](docs/hero.png)
 
@@ -170,6 +171,7 @@ function compute(?float $discount = null): float
 | `@var` override           | `phpdoc-var`  | `/** @var Foo $x */`                     |       |
 | Property fetch            | `read`        | `$this->foo`, `$this->user()->name`      | ✓     |
 | Static property fetch     | `read`        | `Foo::$bar`                              | ✓     |
+| Dereferenced call result  | `call`        | `$request->user()->id`, `auth()->user()` | ✓     |
 | Variable read             | `read`        | bare `$x` usage                          |       |
 | If / ternary narrowing    | `narrow`      | `if (is_string($x))`, `$x ?? 'd'`, etc.  | ✓     |
 
@@ -186,7 +188,7 @@ Not attributed: a type-specifying call used as a bare statement (`Assert::notNul
 - Loops report the post-fixpoint type, not per-iteration deltas.
 - Closures inside the same function share one bucket, so same-named variables in sibling closures may collide.
 - Values aren't followed across function boundaries; `decl` points at the callee's signature instead.
-- Only argument-less calls can be part of a path (`$this->user()->name`, not `find(1)->name`).
+- Only argument-less calls can be part of a path (`$this->user()->name`, `auth()->user()`, not `find(1)->name`).
 - Ref-aliases (`$alias = &$x; $alias[] = 'y';`) show only the snapshot at the call.
 
 ### How it works

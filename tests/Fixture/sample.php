@@ -41,3 +41,16 @@ function varTag(): void
     traceType($a);
     traceType($b);
 }
+
+final class Box
+{
+    public function item(): ?\DateTimeImmutable
+    {
+        return rand() > 0 ? new \DateTimeImmutable() : null;
+    }
+}
+
+function callResult(Box $box): int
+{
+    return $box->item()->getTimestamp();
+}

@@ -71,7 +71,7 @@ works there. On a big project pass `--memory-limit=2G`; for a non-default config
    ```
 
 3. Read the returned `chain` array. Each entry has `line`, `origin` (`param`,
-   `assign`, `assign-op`, `assign-ref`, `array-write`, `foreach`, `phpdoc-var`, `narrow`, `read`), and
+   `assign`, `assign-op`, `assign-ref`, `array-write`, `foreach`, `phpdoc-var`, `narrow`, `read`, `call`), and
    the **inferred type at that point** (PHPStan's full description — including
    generics, array shapes, union narrowing, template parameters). Three optional
    fields may also appear:

@@ -28,6 +28,9 @@ services:
 		class: Kayw\PhpstanTypeTrace\Collector\StaticPropertyFetchCollector
 		tags: [phpstan.collector]
 	-
+		class: Kayw\PhpstanTypeTrace\Collector\CallResultCollector
+		tags: [phpstan.collector]
+	-
 		class: Kayw\PhpstanTypeTrace\Collector\AssignCollector
 		tags: [phpstan.collector]
 	-

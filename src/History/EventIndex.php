@@ -6,6 +6,7 @@ namespace Kayw\PhpstanTypeTrace\History;
 
 use Kayw\PhpstanTypeTrace\Collector\ArrayWriteCollector;
 use Kayw\PhpstanTypeTrace\Collector\AssignCollector;
+use Kayw\PhpstanTypeTrace\Collector\CallResultCollector;
 use Kayw\PhpstanTypeTrace\Collector\AssignOpCollector;
 use Kayw\PhpstanTypeTrace\Collector\AssignRefCollector;
 use Kayw\PhpstanTypeTrace\Collector\AssignVarTagCollector;
@@ -43,6 +44,7 @@ final class EventIndex
         VarReadCollector::class,
         PropertyFetchCollector::class,
         StaticPropertyFetchCollector::class,
+        CallResultCollector::class,
         AssignCollector::class,
         AssignOpCollector::class,
         AssignRefCollector::class,

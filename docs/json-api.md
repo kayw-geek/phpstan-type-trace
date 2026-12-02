@@ -58,7 +58,7 @@ Three mutually exclusive shapes, distinguished by `found` and (when `found=false
 | `type`   | `string`              | yes      | PHPStan-inferred type at this point. |
 | `reason` | `string`              | no       | Human-readable predicate for `narrow` (e.g. `$x !== null`, `is_string($x)`), or compound-op kind for `assign-op`. |
 | `via`    | `list<string>`        | no       | Third-party PHPStan extensions (short class names) that shaped this type. Absent if none attributed. |
-| `decl`   | `string`              | no       | Where the type is written down. Property reads: the declaration, e.g. `@property-read App\\Foo::$bar at /abs/Foo.php:12`. Assigns from a method call: the signature, e.g. `returns App\\Foo|null: App\\Repo::find() at /abs/Repo.php:30`. |
+| `decl`   | `string`              | no       | Where the type is written down. Property reads: the declaration, e.g. `@property-read App\\Foo::$bar at /abs/Foo.php:12`. Assigns from a method call and `call` events: the signature, e.g. `returns App\\Foo|null: App\\Repo::find() at /abs/Repo.php:30`. |
 
 `origin` is one of:
 
@@ -73,6 +73,7 @@ Three mutually exclusive shapes, distinguished by `found` and (when `found=false
 | `phpdoc-var`  | A `@var` tag overrode the inferred type. |
 | `narrow`      | Type narrowed by `if` / ternary guard. Carries `reason`. |
 | `read`        | Bare read / property fetch / static prop fetch. |
+| `call`        | Result of an argument-less call that is dereferenced, e.g. `$request->user()` in `$request->user()->id`. Carries `decl` (the callee's signature) and `via`. |
 
 ### 2. Miss — variable specified but no chain found
 

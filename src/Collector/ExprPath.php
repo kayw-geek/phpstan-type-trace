@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kayw\PhpstanTypeTrace\Collector;
 
 use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\PropertyFetch;
@@ -54,6 +55,10 @@ final class ExprPath
                 return null;
             }
             return $expr->class->toString() . '::' . $expr->name->toString() . '()';
+        }
+
+        if ($expr instanceof FuncCall && $expr->args === []) {
+            return $expr->name instanceof Name ? $expr->name->toString() . '()' : null;
         }
 
         if ($expr instanceof StaticPropertyFetch) {
