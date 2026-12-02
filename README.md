@@ -36,6 +36,15 @@ includes:
     - vendor/kayw-geek/phpstan-type-trace/extension.neon
 ```
 
+Or install the CLI once for every project, leaving projects untouched:
+
+```bash
+composer global require kayw-geek/phpstan-type-trace
+phpstan-trace inspect src/Foo.php:42 myVar   # Composer's global bin dir on PATH
+```
+
+It runs each project's own `vendor/bin/phpstan` and config, and loads the extension from the global install. `traceType()` markers need the per-project install.
+
 ## Usage
 
 ### CLI — inspect any line, no source edits
@@ -129,16 +138,34 @@ Install the companion plugin to read chains inside the editor — caret on a var
 
 The plugin shells out to this CLI, so the package above must be installed in your project's `vendor/`. Marketplace page: <https://plugins.jetbrains.com/plugin/31962-phpstan-type-trace>.
 
-## Use it with Claude Code
+## Use it with AI agents
 
-When Claude Code (or any LLM agent) is chasing PHPStan errors, it usually guesses at types. With this extension installed as a [Claude Code plugin](https://docs.claude.com/claude-code), Claude invokes the trace automatically — fixes are grounded in real upstream type evidence, not pattern-matching.
+Agents fixing PHPStan errors tend to guess at types. The bundled skill, [`skills/phpstan-trace/SKILL.md`](skills/phpstan-trace/SKILL.md), tells an agent when a trace is worth running, how to read the chain, and how to explain a whole baseline in one run.
 
-```
-/plugin marketplace add kayw-geek/phpstan-type-trace
-/plugin install phpstan-type-trace@kayw-geek
-```
+1. Make the CLI available, per project or globally (see [Install](#install)).
+2. Give the agent the skill:
+   - Agents that read Agent Skills (Claude Code, Codex, Cursor and the others the [`skills`](https://github.com/vercel-labs/skills) CLI supports):
 
-Installed into `~/.claude/plugins/cache/`, auto-discovered across every project. Updates: `/plugin marketplace update kayw-geek` then reinstall.
+     ```bash
+     npx skills add kayw-geek/phpstan-type-trace
+     ```
+
+   - Claude Code, as a plugin:
+
+     ```
+     /plugin marketplace add kayw-geek/phpstan-type-trace
+     /plugin install phpstan-type-trace@kayw-geek
+     ```
+
+   - Any other agent: add this to its instructions file (`AGENTS.md`, `CLAUDE.md`, ...):
+
+     ```markdown
+     For a PHPStan type error whose cause the source doesn't show, run
+     `phpstan-trace inspect <file>:<line> <var> --json` and fix where the chain shows
+     the wrong type entering. For many errors (e.g. a baseline), run
+     `phpstan-trace explain <paths> --identifier=<regex> --no-ignore --json`.
+     Use `./vendor/bin/phpstan-trace` if the project installs it.
+     ```
 
 <details>
 <summary><strong>How it works</strong></summary>
